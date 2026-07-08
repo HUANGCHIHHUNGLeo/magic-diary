@@ -361,10 +361,30 @@
     return { key, n: parseInt(localStorage.getItem(key) || '0', 10) };
   }
 
+  // 超過三回：一樣的吸收與浮現動畫，但答案不再問 AI——命運要自己寫
+  const SEALED = {
+    zh: [
+      '今日已占三回。命運掌握在自己手中，再問就不準囉。',
+      '墨已盡，天機不可多洩。接下來的路，照自己的心走。',
+      '占得太多，答案會躲起來。今天剩下的時辰，是你自己的。',
+    ],
+    en: [
+      'Three readings a day is all the ink allows. The rest of tonight is yours to write.',
+      'Ask too often, and fate stops answering. Trust your own hands until tomorrow.',
+      'The ink has dried for today. The next answer was always yours to give.',
+    ],
+  };
+  function sealedReply(payload) {
+    const t = payload.text || '';
+    const en = t && !/[一-鿿]/.test(t);
+    const pool = SEALED[en ? 'en' : 'zh'];
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
+
   // 動畫還在跑時就先去問（平行），吸收結束幾乎無縫接回覆
   function fetchReply(payload) {
     const u = usesLeft();
-    if (u.n >= 5) return Promise.resolve({ reply: '今日的墨水已經乾了。一天只能占五回，明日燭火再亮時來找我。', limit: true });
+    if (u.n >= 3) return Promise.resolve({ reply: sealedReply(payload), limit: true });
     localStorage.setItem(u.key, String(u.n + 1));
     return fetch('/api/diary', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
