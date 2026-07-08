@@ -1,0 +1,16 @@
+{
+  "name": "魔法日記",
+  "short_name": "魔法日記",
+  "description": "寫下心情，這本日記會飲下你的字跡，為你占今日運勢。",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#12100c",
+  "theme_color": "#12100c",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -6,6 +6,13 @@
 <title>文字占卜・魔法日記</title>
 <meta property="og:title" content="文字占卜・魔法日記">
 <meta property="og:description" content="寫下名字與生日，這本日記會飲下你的字跡，為你占今日運勢。">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#12100c">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="魔法日記">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/lxgw-wenkai-tc-webfont/lxgwwenkaitc-regular.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -183,7 +190,7 @@
       if (s.alpha <= 0 || s.pts.length < 2) continue;
       ctx.globalAlpha = s.alpha;
       ctx.strokeStyle = '#2b2117';
-      ctx.lineWidth = 2.6 * dpr;
+      ctx.lineWidth = (s.width || 2.6) * dpr;
       ctx.beginPath();
       ctx.moveTo(s.pts[0].x * dpr, s.pts[0].y * dpr);
       for (let i = 1; i < s.pts.length; i++) ctx.lineTo(s.pts[i].x * dpr, s.pts[i].y * dpr);
@@ -219,20 +226,47 @@
   cv.addEventListener('pointerup', up);
   cv.addEventListener('pointercancel', up);
 
-  // 字跡被紙吸收：逐筆交錯淡去（先寫的先沉下去）
-  function absorbStrokes() {
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // 字跡被紙「喝掉」：每一筆加速收向吸收點、變細變淡；吸收點亮起一圈微光再散去
+  // reduced-motion：退回單純逐筆淡出（無位移）
+  function absorbStrokes(target) {
     return new Promise(done => {
       const t0 = performance.now();
-      const per = 90, dur = 1100;
-      const total = (strokes.length - 1) * per + dur + 100;
+      const per = 80, dur = reducedMotion ? 500 : 950;
+      const total = (strokes.length - 1) * per + dur + 150;
+      const tgt = target || { x: cv.clientWidth / 2, y: cv.clientHeight * 0.55 };
+      const orig = strokes.map(s => s.pts.map(p => ({ x: p.x, y: p.y })));
+      const glow = document.createElement('div');
+      if (!reducedMotion) {
+        glow.style.cssText = `position:absolute;left:${tgt.x}px;top:${tgt.y}px;width:110px;height:110px;margin:-55px 0 0 -55px;border-radius:50%;pointer-events:none;background:radial-gradient(circle, rgba(255,206,120,.4), rgba(255,206,120,0) 65%);opacity:0;transform:scale(.6);transition:opacity 500ms var(--ease-out), transform 700ms var(--ease-out);`;
+        page.appendChild(glow);
+        requestAnimationFrame(() => { glow.style.opacity = '1'; glow.style.transform = 'scale(1)'; });
+      }
       function tick(t) {
         const el = t - t0;
         strokes.forEach((s, i) => {
           const p = Math.min(1, Math.max(0, (el - i * per) / dur));
-          s.alpha = 1 - (1 - Math.pow(1 - p, 3)); // ease-out 淡出
+          if (reducedMotion) { s.alpha = 1 - p; return; }
+          const pull = p * p * p;                 // 位移 ease-in：越靠近吸收點越快，像被吸進去
+          s.alpha = 1 - Math.pow(p, 1.6);         // 透明度晚一點才掉，看得見「流向」
+          s.width = 2.6 * (1 - 0.75 * p);         // 墨線越吸越細
+          s.pts.forEach((pt, j) => {
+            pt.x = orig[i][j].x + (tgt.x - orig[i][j].x) * pull;
+            pt.y = orig[i][j].y + (tgt.y - orig[i][j].y) * pull;
+          });
         });
         redraw();
-        if (el < total) requestAnimationFrame(tick); else { strokes = []; redraw(); done(); }
+        if (el < total) requestAnimationFrame(tick);
+        else {
+          strokes = []; redraw();
+          if (!reducedMotion) {
+            glow.style.transition = 'opacity 600ms var(--ease-out), transform 600ms var(--ease-out)';
+            glow.style.opacity = '0'; glow.style.transform = 'scale(1.5)';
+            setTimeout(() => glow.remove(), 650);
+          }
+          done();
+        }
       }
       requestAnimationFrame(tick);
     });
@@ -257,21 +291,62 @@
     sctx.drawImage(cv, 0, 0);
     const image = snap.toDataURL('image/jpeg', 0.82);
     const anchor = lastInkPoint();
-    await absorbStrokes();
-    await ask({ image }, anchor);
+    // 吸收動畫跟 API 平行跑：吸完字，回覆多半已經在路上
+    const pending = fetchReply({ image });
+    await absorbStrokes(anchor);
+    await present(pending, anchor);
     busy = false;
+  }
+
+  // 打字模式：逐字被吸進紙裡（往吸收點縮攏＋淡出），跟手寫同一種魔法
+  function absorbTypedText() {
+    return new Promise(done => {
+      const text = typebox.value;
+      const r = page.getBoundingClientRect();
+      const tr = typebox.getBoundingClientRect();
+      const overlay = document.createElement('div');
+      overlay.style.cssText = `position:absolute;left:${tr.left - r.left}px;top:${tr.top - r.top}px;width:${tr.width}px;height:${tr.height}px;padding:12% 11%;box-sizing:border-box;font-family:"Dancing Script","LXGW WenKai TC",serif;font-size:${getComputedStyle(typebox).fontSize};line-height:2.05;letter-spacing:1px;color:var(--ink);white-space:pre-wrap;pointer-events:none;`;
+      overlay.style.left = '0'; overlay.style.top = '0'; overlay.style.width = '100%'; overlay.style.height = '100%';
+      const spans = [];
+      for (const ch of text) {
+        if (ch === '\n') { overlay.appendChild(document.createElement('br')); continue; }
+        const sp = document.createElement('span');
+        sp.textContent = ch === ' ' ? ' ' : ch;
+        sp.style.cssText = 'display:inline-block;will-change:transform,opacity;';
+        overlay.appendChild(sp); spans.push(sp);
+      }
+      page.appendChild(overlay);
+      typebox.style.visibility = 'hidden';
+      typebox.value = '';
+      const tgt = { x: r.width / 2, y: r.height * 0.55 };
+      if (reducedMotion) {
+        overlay.style.transition = 'opacity 500ms var(--ease-out)';
+        requestAnimationFrame(() => { overlay.style.opacity = '0'; });
+        setTimeout(() => { overlay.remove(); typebox.style.visibility = ''; done(); }, 550);
+        return;
+      }
+      spans.forEach((sp, i) => {
+        const sr = sp.getBoundingClientRect();
+        const dx = tgt.x - (sr.left - r.left + sr.width / 2);
+        const dy = tgt.y - (sr.top - r.top + sr.height / 2);
+        sp.style.transition = `transform 820ms cubic-bezier(0.55, 0, 1, 0.45), opacity 700ms ease-out, filter 700ms ease-out`;
+        setTimeout(() => {
+          sp.style.transform = `translate(${dx}px, ${dy}px) scale(.2) rotate(${(i % 2 ? 1 : -1) * 14}deg)`;
+          sp.style.opacity = '0'; sp.style.filter = 'blur(2px)';
+        }, i * 26);
+      });
+      const total = spans.length * 26 + 850;
+      setTimeout(() => { overlay.remove(); typebox.style.visibility = ''; done(); }, total);
+    });
   }
 
   async function commitText() {
     const text = typebox.value.trim();
     if (busy || !text) return;
     busy = true;
-    typebox.classList.add('fadeout');
-    await new Promise(r => setTimeout(r, 1450));
-    typebox.value = '';
-    typebox.classList.remove('fadeout');
-    typebox.style.opacity = '';
-    await ask({ text }, null);
+    const pending = fetchReply({ text });
+    await absorbTypedText();
+    await present(pending, null);
     busy = false;
   }
 
@@ -286,27 +361,32 @@
     return { key, n: parseInt(localStorage.getItem(key) || '0', 10) };
   }
 
-  async function ask(payload, anchor) {
+  // 動畫還在跑時就先去問（平行），吸收結束幾乎無縫接回覆
+  function fetchReply(payload) {
     const u = usesLeft();
-    if (u.n >= 5) { await writeReply('今日的墨水已經乾了。一天只能占五回，明日燭火再亮時來找我。'); return; }
+    if (u.n >= 5) return Promise.resolve({ reply: '今日的墨水已經乾了。一天只能占五回，明日燭火再亮時來找我。', limit: true });
     localStorage.setItem(u.key, String(u.n + 1));
-    // 思考墨點放在最後落筆處附近
+    return fetch('/api/diary', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...payload, history }),
+    }).then(res => res.json()).then(d => ({ reply: d.reply || '……', payload }))
+      .catch(() => ({ reply: '風把燭火吹得晃了一下，再寫一次給我。', payload }));
+  }
+
+  async function present(pending, anchor) {
+    // 回覆還沒到才亮思考墨點（多半已平行載完，直接出字）
     const r = page.getBoundingClientRect();
     dots.style.left = (anchor ? Math.min(anchor.x, r.width - 80) : r.width * 0.44) + 'px';
     dots.style.top = (anchor ? Math.min(anchor.y + 26, r.height - 60) : r.height * 0.5) + 'px';
-    
-    let reply = '……';
-    try {
-      const res = await fetch('/api/diary', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...payload, history }),
-      });
-      reply = (await res.json()).reply || reply;
-    } catch (e) { reply = '風把燭火吹得晃了一下，再寫一次給我。'; }
-    
-    history.push({ role: 'user', content: payload.text || '（手寫字跡）' });
-    history.push({ role: 'assistant', content: reply });
-    await writeReply(reply);
+    let arrived = false;
+    const dotTimer = setTimeout(() => { if (!arrived) dots.classList.add('on'); }, 250);
+    const res = await pending;
+    arrived = true; clearTimeout(dotTimer); dots.classList.remove('on');
+    if (!res.limit) {
+      history.push({ role: 'user', content: (res.payload && res.payload.text) || '（手寫字跡）' });
+      history.push({ role: 'assistant', content: res.reply });
+    }
+    await writeReply(res.reply);
   }
 
   // 回覆一字一字滲出來
@@ -334,8 +414,8 @@
           replyEl.appendChild(sp); spans.push(sp);
         }
       }
-      spans.forEach((sp, i) => setTimeout(() => sp.classList.add('on'), 60 + i * 72));
-      const total = 60 + spans.length * 72 + 700;
+      spans.forEach((sp, i) => setTimeout(() => sp.classList.add('on'), 30 + i * 46));
+      const total = 30 + spans.length * 46 + 600;
       // 停留閱讀，之後輕輕退場
       setTimeout(() => {
         replyEl.style.transition = 'opacity 1600ms var(--ease-out), filter 1600ms var(--ease-out)';
@@ -405,13 +485,17 @@
     });
     await new Promise(r => setTimeout(r, 1100 + spans.length * 45 + 300));
     box.remove(); pen.remove();
-    await ask({ text: sentence }, { x: page.getBoundingClientRect().width * 0.6, y: page.getBoundingClientRect().height * 0.32 });
+    await present(fetchReply({ text: sentence }), { x: page.getBoundingClientRect().width * 0.6, y: page.getBoundingClientRect().height * 0.32 });
   }
   if (new URLSearchParams(location.search).get('demo')) {
     runDemo();
   }
 
   fit();
+
+  if ('serviceWorker' in navigator) {
+    addEventListener('load', () => navigator.serviceWorker.register('sw.js'));
+  }
 })();
 </script>
 </body>
