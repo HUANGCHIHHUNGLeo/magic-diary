@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>文字占卜・魔法日記</title>
+<meta property="og:title" content="文字占卜・魔法日記">
+<meta property="og:description" content="寫下名字與生日，這本日記會飲下你的字跡，為你占今日運勢。">
+<link rel="preconnect" href="https://cdn.jsdelivr.net">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/lxgw-wenkai-tc-webfont/lxgwwenkaitc-regular.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@500;600&display=swap">
+<style>
+@font-face {
+  font-family: "MasaFont";
+  src: url("https://cdn.jsdelivr.net/gh/max32002/masafont@latest/webfont/MasaFont-Regular.woff2") format("woff2");
+  font-display: swap;
+}
+</style>
+<style>
+  :root {
+    --ink: #2b2117;
+    --ink-soft: rgba(43, 33, 23, .55);
+    --reply-ink: #3d2c14;
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; overflow: hidden; }
+  body {
+    position: fixed; inset: 0; width: 100%;
+    overscroll-behavior: none;
+    user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  }
+  .typebox { user-select: text; -webkit-user-select: text; }
+  body {
+    font-family: "LXGW WenKai TC", "PingFang TC", serif;
+    background: #12100c;
+    display: flex; align-items: center; justify-content: center;
+    -webkit-tap-highlight-color: transparent;
+  }
+  /* 燭光暈 */
+  body::before {
+    content: ''; position: fixed; inset: 0;
+    background: radial-gradient(ellipse 90% 70% at 50% 42%, rgba(255, 196, 110, .13), transparent 70%);
+    pointer-events: none;
+  }
+  .page {
+    position: relative;
+    width: min(94vw, 560px); height: min(92dvh, 760px);
+    background:
+      radial-gradient(ellipse at 30% 20%, rgba(255,255,255,.5), transparent 60%),
+      radial-gradient(ellipse at 75% 85%, rgba(120, 90, 40, .18), transparent 55%),
+      radial-gradient(ellipse at 50% 50%, #f4e8cf, #e8d7b4 78%, #d8c193 100%);
+    border-radius: 6px;
+    box-shadow:
+      0 40px 80px -30px rgba(0,0,0,.85),
+      inset 0 0 60px rgba(120, 90, 40, .22),
+      inset 0 0 6px rgba(120, 90, 40, .25);
+    overflow: hidden;
+  }
+  /* 紙纖維 */
+  .page::after {
+    content: ''; position: absolute; inset: 0; pointer-events: none; opacity: .5;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 0.45 0 0 0 0 0.36 0 0 0 0 0.22 0 0 0 0.05 0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+  canvas { position: absolute; inset: 0; touch-action: none; cursor: crosshair; }
+
+  .hint {
+    position: absolute; top: 26px; left: 0; right: 0; text-align: center;
+    color: var(--ink-soft); font-size: 15px; letter-spacing: 3px;
+    transition: opacity 600ms var(--ease-out);
+    pointer-events: none;
+  }
+  .hint.gone { opacity: 0; }
+
+  /* AI 回覆層 */
+  .reply {
+    position: absolute; inset: 0; padding: 12% 11%;
+    font-family: "Dancing Script", "LXGW WenKai TC", serif;
+    font-size: clamp(18px, 4.4vw, 25px); line-height: 1.85; color: var(--reply-ink);
+    letter-spacing: 1px; pointer-events: none; white-space: pre-wrap;
+  }
+  .reply.long { font-size: clamp(14px, 3.5vw, 20px); line-height: 1.75; letter-spacing: .5px; }
+  .reply span {
+    opacity: 0; display: inline-block;
+    filter: blur(5px);
+    transform: translateY(3px);
+  }
+  .reply span.on {
+    opacity: 1; filter: blur(0); transform: translateY(0);
+    transition: opacity 480ms var(--ease-out), filter 620ms var(--ease-out), transform 480ms var(--ease-out);
+  }
+
+  /* 思考墨點 */
+  .dots { position: absolute; display: flex; gap: 9px; pointer-events: none; opacity: 0; transition: opacity 300ms var(--ease-out); }
+  .dots.on { opacity: 1; }
+  .dots i {
+    width: 6px; height: 6px; border-radius: 50%; background: var(--ink); opacity: .25;
+    animation: pulse 1100ms infinite;
+  }
+  .dots i:nth-child(2) { animation-delay: 180ms; }
+  .dots i:nth-child(3) { animation-delay: 360ms; }
+  @keyframes pulse { 0%, 100% { opacity: .18; transform: scale(1); } 50% { opacity: .7; transform: scale(1.25); } }
+
+  /* 底部工具 */
+  .bar {
+    position: fixed; bottom: max(14px, env(safe-area-inset-bottom)); left: 0; right: 0;
+    display: flex; justify-content: center; gap: 10px; z-index: 5;
+  }
+  .bar button {
+    font-family: inherit; font-size: 15px; letter-spacing: 2px; font-weight: 700;
+    color: #f4e3bb; background: rgba(184, 134, 11, .28);
+    border: 1.5px solid rgba(226, 185, 108, .75); border-radius: 999px;
+    padding: 11px 24px; cursor: pointer;
+    box-shadow: 0 4px 18px -6px rgba(0,0,0,.6);
+    transition: transform 140ms var(--ease-out), background 200ms ease;
+  }
+  .bar button:active { transform: scale(0.96); background: rgba(255,255,255,.12); }
+
+  /* 打字模式 */
+  .typebox {
+    position: absolute; inset: 0; padding: 12% 11%; display: none;
+    background: transparent; border: 0; outline: 0; resize: none;
+    font-family: "Dancing Script", "LXGW WenKai TC", serif; font-size: clamp(21px, 5.2vw, 29px); line-height: 2.05;
+    color: var(--ink); letter-spacing: 1px; caret-color: var(--ink);
+  }
+  .typebox::placeholder { color: rgba(43,33,23,.3); }
+  body.typing .typebox { display: block; }
+  body.typing canvas { display: none; }
+  .fadeout { transition: opacity 1400ms var(--ease-out), filter 1400ms var(--ease-out); opacity: 0 !important; filter: blur(4px); }
+
+  @media (prefers-reduced-motion: reduce) {
+    .reply span.on { transition-duration: 120ms; }
+  }
+</style>
+</head>
+<body>
+  <div class="page" id="page">
+    <div class="hint" id="hint">寫下你的名字與生日<br>我飲下字跡，為你占今日運勢<br><span style="font-size:12.5px;opacity:.75">（隨便寫點什麼也行，我都會回）</span></div>
+    <canvas id="cv"></canvas>
+    <textarea class="typebox" id="typebox" placeholder="寫點什麼給我……" rows="4"></textarea>
+    <div class="reply" id="reply"></div>
+    <div class="dots" id="dots"><i></i><i></i><i></i></div>
+  </div>
+  <div class="bar">
+    <button id="modeBtn" type="button">改用打字</button>
+    <button id="clearBtn" type="button">翻新的一頁</button>
+  </div>
+
+<script>
+(() => {
+  const cv = document.getElementById('cv');
+  const ctx = cv.getContext('2d');
+  const page = document.getElementById('page');
+  const hint = document.getElementById('hint');
+  const replyEl = document.getElementById('reply');
+  const dots = document.getElementById('dots');
+  const typebox = document.getElementById('typebox');
+  const modeBtn = document.getElementById('modeBtn');
+  const clearBtn = document.getElementById('clearBtn');
+
+  let strokes = [];        // {pts:[{x,y}], alpha}
+  let cur = null;
+  let idleTimer = null, typeTimer = null;
+  let busy = false;
+  let typing = false;
+  const history = [];
+  let dpr = 1;
+
+  function fit() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const r = page.getBoundingClientRect();
+    cv.width = r.width * dpr; cv.height = r.height * dpr;
+    cv.style.width = r.width + 'px'; cv.style.height = r.height + 'px';
+    redraw();
+  }
+  window.addEventListener('resize', fit);
+
+  function redraw() {
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    for (const s of strokes) {
+      if (s.alpha <= 0 || s.pts.length < 2) continue;
+      ctx.globalAlpha = s.alpha;
+      ctx.strokeStyle = '#2b2117';
+      ctx.lineWidth = 2.6 * dpr;
+      ctx.beginPath();
+      ctx.moveTo(s.pts[0].x * dpr, s.pts[0].y * dpr);
+      for (let i = 1; i < s.pts.length; i++) ctx.lineTo(s.pts[i].x * dpr, s.pts[i].y * dpr);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function pos(e) {
+    const r = cv.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  }
+
+  cv.addEventListener('pointerdown', e => {
+    if (busy) return;
+    cv.setPointerCapture(e.pointerId);
+    cur = { pts: [pos(e)], alpha: 1 };
+    strokes.push(cur);
+    hint.classList.add('gone');
+    clearTimeout(idleTimer);
+  });
+  cv.addEventListener('pointermove', e => {
+    if (!cur) return;
+    cur.pts.push(pos(e));
+    redraw();
+  });
+  const up = () => {
+    if (!cur) return;
+    cur = null;
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(commitInk, 2200);
+  };
+  cv.addEventListener('pointerup', up);
+  cv.addEventListener('pointercancel', up);
+
+  // 字跡被紙吸收：逐筆交錯淡去（先寫的先沉下去）
+  function absorbStrokes() {
+    return new Promise(done => {
+      const t0 = performance.now();
+      const per = 90, dur = 1100;
+      const total = (strokes.length - 1) * per + dur + 100;
+      function tick(t) {
+        const el = t - t0;
+        strokes.forEach((s, i) => {
+          const p = Math.min(1, Math.max(0, (el - i * per) / dur));
+          s.alpha = 1 - (1 - Math.pow(1 - p, 3)); // ease-out 淡出
+        });
+        redraw();
+        if (el < total) requestAnimationFrame(tick); else { strokes = []; redraw(); done(); }
+      }
+      requestAnimationFrame(tick);
+    });
+  }
+
+  function lastInkPoint() {
+    for (let i = strokes.length - 1; i >= 0; i--) {
+      const p = strokes[i].pts[strokes[i].pts.length - 1];
+      if (p) return p;
+    }
+    return null;
+  }
+
+  async function commitInk() {
+    if (busy || !strokes.length) return;
+    busy = true;
+    // 先把畫布內容存成圖（含紙色底，模型較好讀）
+    const snap = document.createElement('canvas');
+    snap.width = cv.width; snap.height = cv.height;
+    const sctx = snap.getContext('2d');
+    sctx.fillStyle = '#f0e4c8'; sctx.fillRect(0, 0, snap.width, snap.height);
+    sctx.drawImage(cv, 0, 0);
+    const image = snap.toDataURL('image/jpeg', 0.82);
+    const anchor = lastInkPoint();
+    await absorbStrokes();
+    await ask({ image }, anchor);
+    busy = false;
+  }
+
+  async function commitText() {
+    const text = typebox.value.trim();
+    if (busy || !text) return;
+    busy = true;
+    typebox.classList.add('fadeout');
+    await new Promise(r => setTimeout(r, 1450));
+    typebox.value = '';
+    typebox.classList.remove('fadeout');
+    typebox.style.opacity = '';
+    await ask({ text }, null);
+    busy = false;
+  }
+
+  typebox.addEventListener('input', () => {
+    hint.classList.add('gone');
+    clearTimeout(typeTimer);
+    typeTimer = setTimeout(commitText, 2600);
+  });
+
+  function usesLeft() {
+    const key = 'diary_' + new Date().toLocaleDateString('sv', { timeZone: 'Asia/Taipei' });
+    return { key, n: parseInt(localStorage.getItem(key) || '0', 10) };
+  }
+
+  async function ask(payload, anchor) {
+    const u = usesLeft();
+    if (u.n >= 5) { await writeReply('今日的墨水已經乾了。一天只能占五回，明日燭火再亮時來找我。'); return; }
+    localStorage.setItem(u.key, String(u.n + 1));
+    // 思考墨點放在最後落筆處附近
+    const r = page.getBoundingClientRect();
+    dots.style.left = (anchor ? Math.min(anchor.x, r.width - 80) : r.width * 0.44) + 'px';
+    dots.style.top = (anchor ? Math.min(anchor.y + 26, r.height - 60) : r.height * 0.5) + 'px';
+    
+    let reply = '……';
+    try {
+      const res = await fetch('/api/diary', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...payload, history }),
+      });
+      reply = (await res.json()).reply || reply;
+    } catch (e) { reply = '風把燭火吹得晃了一下，再寫一次給我。'; }
+    
+    history.push({ role: 'user', content: payload.text || '（手寫字跡）' });
+    history.push({ role: 'assistant', content: reply });
+    await writeReply(reply);
+  }
+
+  // 回覆一字一字滲出來
+  function writeReply(text) {
+    return new Promise(done => {
+      typebox.style.visibility = 'hidden';
+      replyEl.innerHTML = '';
+      replyEl.classList.toggle('long', text.length > 90);
+      const spans = [];
+      const tokens = text.match(/\n|[A-Za-z0-9'\u2019-]+|./gs) || [];
+      for (const tk of tokens) {
+        if (tk === '\n') { replyEl.appendChild(document.createElement('br')); continue; }
+        if (tk.length > 1) {
+          const w = document.createElement('span');
+          w.style.cssText = 'white-space:nowrap;opacity:1;filter:none;transform:none;';
+          for (const ch of tk) {
+            const sp = document.createElement('span');
+            sp.textContent = ch;
+            w.appendChild(sp); spans.push(sp);
+          }
+          replyEl.appendChild(w);
+        } else {
+          const sp = document.createElement('span');
+          sp.textContent = tk === ' ' ? '\u00a0' : tk;
+          replyEl.appendChild(sp); spans.push(sp);
+        }
+      }
+      spans.forEach((sp, i) => setTimeout(() => sp.classList.add('on'), 60 + i * 72));
+      const total = 60 + spans.length * 72 + 700;
+      // 停留閱讀，之後輕輕退場
+      setTimeout(() => {
+        replyEl.style.transition = 'opacity 1600ms var(--ease-out), filter 1600ms var(--ease-out)';
+        replyEl.style.opacity = '0'; replyEl.style.filter = 'blur(3px)';
+        setTimeout(() => {
+          replyEl.innerHTML = ''; replyEl.style.transition = ''; replyEl.style.opacity = ''; replyEl.style.filter = '';
+          typebox.style.visibility = '';
+          done();
+        }, 1700);
+      }, total + Math.max(2600, text.length * 130));
+    });
+  }
+
+  modeBtn.addEventListener('click', () => {
+    typing = !typing;
+    document.body.classList.toggle('typing', typing);
+    modeBtn.textContent = typing ? '改用手寫' : '改用打字';
+    if (typing) typebox.focus();
+  });
+  clearBtn.addEventListener('click', () => {
+    strokes = []; cur = null; redraw();
+    typebox.value = '';
+    replyEl.innerHTML = '';
+    hint.classList.remove('gone');
+  });
+
+  document.addEventListener('touchmove', e => {
+    if (!typing) e.preventDefault();
+  }, { passive: false });
+
+  // 展示模式（?demo=1&text=…）：手寫感字體流暢寫一段字 → 吸收 → 占卜回覆
+  async function runDemo() {
+    hint.classList.add('gone');
+    await new Promise(r => setTimeout(r, 1500));
+    const params = new URLSearchParams(location.search);
+    const sentence = params.get('text') || 'Dear diary, what will tonight bring me?';
+    const isLatin = !/[\u4e00-\u9fff]/.test(sentence);
+    const box = document.createElement('div');
+    box.style.cssText = isLatin
+      ? "position:absolute;left:11%;right:9%;top:26%;font-size:44px;line-height:1.7;letter-spacing:.5px;color:#2b2117;pointer-events:none;font-family:'Dancing Script',cursive;font-weight:600;transform:rotate(-1.2deg);"
+      : "position:absolute;left:11%;right:11%;top:26%;font-size:34px;line-height:2;letter-spacing:2px;color:#2b2117;pointer-events:none;font-family:'LXGW WenKai TC',serif;";
+    page.appendChild(box);
+    const pen = document.createElement('div');
+    pen.style.cssText = 'position:absolute;width:5px;height:5px;border-radius:50%;background:#2b2117;opacity:0;pointer-events:none;transition:left 90ms linear, top 90ms linear;';
+    page.appendChild(pen);
+    const spans = [];
+    for (const ch of sentence) {
+      const sp = document.createElement('span');
+      sp.textContent = ch === ' ' ? '\u00a0' : ch;
+      sp.style.cssText = 'display:inline-block;opacity:0;filter:blur(3px);transform:translateY(2px) rotate(0.6deg);';
+      box.appendChild(sp); spans.push(sp);
+    }
+    pen.style.opacity = '.75';
+    for (const sp of spans) {
+      const r = sp.getBoundingClientRect(), pr = page.getBoundingClientRect();
+      pen.style.left = (r.right - pr.left - 2) + 'px';
+      pen.style.top = (r.bottom - pr.top - 8) + 'px';
+      sp.style.transition = 'opacity 150ms ease-out, filter 220ms ease-out, transform 180ms ease-out';
+      sp.style.opacity = '1'; sp.style.filter = 'blur(0)'; sp.style.transform = 'translateY(0) rotate(0deg)';
+      await new Promise(r2 => setTimeout(r2, /[，。？！、,.?!]/.test(sp.textContent) ? 280 : (isLatin ? 55 : 105)));
+    }
+    pen.style.opacity = '0';
+    await new Promise(r => setTimeout(r, 1300));
+    spans.forEach((sp, i) => {
+      sp.style.transition = 'opacity 1100ms var(--ease-out), filter 1100ms var(--ease-out), transform 1100ms var(--ease-out)';
+      setTimeout(() => { sp.style.opacity = '0'; sp.style.filter = 'blur(4px)'; sp.style.transform = 'translateY(5px)'; }, i * 45);
+    });
+    await new Promise(r => setTimeout(r, 1100 + spans.length * 45 + 300));
+    box.remove(); pen.remove();
+    await ask({ text: sentence }, { x: page.getBoundingClientRect().width * 0.6, y: page.getBoundingClientRect().height * 0.32 });
+  }
+  if (new URLSearchParams(location.search).get('demo')) {
+    runDemo();
+  }
+
+  fit();
+})();
+</script>
+</body>
+</html>

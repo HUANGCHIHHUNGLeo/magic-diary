@@ -1,0 +1,4 @@
+marketing/
+.env
+.vercel
+.DS_Store
