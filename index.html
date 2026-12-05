@@ -170,6 +170,9 @@
   let cur = null;
   let idleTimer = null, typeTimer = null;
   let busy = false;
+  let gen = 0;              // 翻新的一頁時 +1，讓還在跑的回覆整個作廢
+  let timers = [];
+  const later = (fn, ms) => { const id = setTimeout(fn, ms); timers.push(id); return id; };
   let typing = false;
   const history = [];
   let dpr = 1;
@@ -232,11 +235,13 @@
   // reduced-motion：退回單純逐筆淡出（無位移）
   function absorbStrokes(target) {
     return new Promise(done => {
+      const my = gen;
+      const list = strokes;                     // 只動這次寫的筆畫；翻頁後新寫的不受影響
       const t0 = performance.now();
       const per = 80, dur = reducedMotion ? 500 : 950;
-      const total = (strokes.length - 1) * per + dur + 150;
+      const total = (list.length - 1) * per + dur + 150;
       const tgt = target || { x: cv.clientWidth / 2, y: cv.clientHeight * 0.55 };
-      const orig = strokes.map(s => s.pts.map(p => ({ x: p.x, y: p.y })));
+      const orig = list.map(s => s.pts.map(p => ({ x: p.x, y: p.y })));
       const glow = document.createElement('div');
       if (!reducedMotion) {
         glow.style.cssText = `position:absolute;left:${tgt.x}px;top:${tgt.y}px;width:110px;height:110px;margin:-55px 0 0 -55px;border-radius:50%;pointer-events:none;background:radial-gradient(circle, rgba(255,206,120,.4), rgba(255,206,120,0) 65%);opacity:0;transform:scale(.6);transition:opacity 500ms var(--ease-out), transform 700ms var(--ease-out);`;
@@ -244,8 +249,9 @@
         requestAnimationFrame(() => { glow.style.opacity = '1'; glow.style.transform = 'scale(1)'; });
       }
       function tick(t) {
+        if (my !== gen) { glow.remove(); done(); return; }
         const el = t - t0;
-        strokes.forEach((s, i) => {
+        list.forEach((s, i) => {
           const p = Math.min(1, Math.max(0, (el - i * per) / dur));
           if (reducedMotion) { s.alpha = 1 - p; return; }
           const pull = p * p * p;                 // 位移 ease-in：越靠近吸收點越快，像被吸進去
@@ -292,10 +298,12 @@
     const image = snap.toDataURL('image/jpeg', 0.82);
     const anchor = lastInkPoint();
     // 吸收動畫跟 API 平行跑：吸完字，回覆多半已經在路上
+    const my = gen;
     const pending = fetchReply({ image });
     await absorbStrokes(anchor);
-    await present(pending, anchor);
-    busy = false;
+    if (my !== gen) return;
+    await present(pending, anchor, my);
+    if (my === gen) busy = false;
   }
 
   // 打字模式：逐字被吸進紙裡（往吸收點縮攏＋淡出），跟手寫同一種魔法
@@ -344,10 +352,12 @@
     const text = typebox.value.trim();
     if (busy || !text) return;
     busy = true;
+    const my = gen;
     const pending = fetchReply({ text });
     await absorbTypedText();
-    await present(pending, null);
-    busy = false;
+    if (my !== gen) return;
+    await present(pending, null, my);
+    if (my === gen) busy = false;
   }
 
   typebox.addEventListener('input', () => {
@@ -393,15 +403,10 @@
       .catch(() => ({ reply: '風把燭火吹得晃了一下，再寫一次給我。', payload }));
   }
 
-  async function present(pending, anchor) {
-    // 回覆還沒到才亮思考墨點（多半已平行載完，直接出字）
-    const r = page.getBoundingClientRect();
-    dots.style.left = (anchor ? Math.min(anchor.x, r.width - 80) : r.width * 0.44) + 'px';
-    dots.style.top = (anchor ? Math.min(anchor.y + 26, r.height - 60) : r.height * 0.5) + 'px';
-    let arrived = false;
-    const dotTimer = setTimeout(() => { if (!arrived) dots.classList.add('on'); }, 250);
+  async function present(pending, anchor, my = gen) {
+    // 不顯示思考墨點（Leo 2026-12-05：寫完字不要右下角的…）；回覆到了直接滲出
     const res = await pending;
-    arrived = true; clearTimeout(dotTimer); dots.classList.remove('on');
+    if (my !== gen) return;
     if (!res.limit) {
       history.push({ role: 'user', content: (res.payload && res.payload.text) || '（手寫字跡）' });
       history.push({ role: 'assistant', content: res.reply });
@@ -434,13 +439,13 @@
           replyEl.appendChild(sp); spans.push(sp);
         }
       }
-      spans.forEach((sp, i) => setTimeout(() => sp.classList.add('on'), 30 + i * 46));
+      spans.forEach((sp, i) => later(() => sp.classList.add('on'), 30 + i * 46));
       const total = 30 + spans.length * 46 + 600;
       // 停留閱讀，之後輕輕退場
-      setTimeout(() => {
+      later(() => {
         replyEl.style.transition = 'opacity 1600ms var(--ease-out), filter 1600ms var(--ease-out)';
         replyEl.style.opacity = '0'; replyEl.style.filter = 'blur(3px)';
-        setTimeout(() => {
+        later(() => {
           replyEl.innerHTML = ''; replyEl.style.transition = ''; replyEl.style.opacity = ''; replyEl.style.filter = '';
           typebox.style.visibility = '';
           done();
@@ -456,9 +461,15 @@
     if (typing) typebox.focus();
   });
   clearBtn.addEventListener('click', () => {
+    // 翻頁＝把正在進行的吸收／回覆整個停掉，新的一頁馬上可以寫
+    gen++;
+    timers.forEach(clearTimeout); timers = [];
+    clearTimeout(idleTimer); clearTimeout(typeTimer);
+    busy = false;
     strokes = []; cur = null; redraw();
-    typebox.value = '';
-    replyEl.innerHTML = '';
+    typebox.value = ''; typebox.style.visibility = '';
+    replyEl.innerHTML = ''; replyEl.style.transition = ''; replyEl.style.opacity = ''; replyEl.style.filter = '';
+    dots.classList.remove('on');
     hint.classList.remove('gone');
   });
 
