@@ -442,6 +442,12 @@
       replyEl.classList.toggle('long', text.length > 90);
       const spans = [];
       const tokens = text.match(/\n|[A-Za-z0-9'\u2019-]+|./gs) || [];
+      // 標點黏在前一個字後面，避免逗號、句號跑到行首（Leo 2026-12-05 截圖）
+      for (let i = tokens.length - 1; i > 0; i--) {
+        if (/^[，。、！？；：」』）,.!?;:]$/.test(tokens[i]) && tokens[i - 1] !== '\n') {
+          tokens[i - 1] += tokens[i]; tokens.splice(i, 1);
+        }
+      }
       for (const tk of tokens) {
         if (tk === '\n') { replyEl.appendChild(document.createElement('br')); continue; }
         if (tk.length > 1) {
