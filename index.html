@@ -418,6 +418,15 @@
     // 不顯示思考墨點（Leo 2026-12-05：寫完字不要右下角的…）；回覆到了直接滲出
     const res = await pending;
     if (my !== gen) return;
+    // 毛筆字是分段下載的（每段一批字），先把這次回覆用到的字都載完再寫，
+    // 不然手機上會一半毛筆字、一半系統字（Leo 2026-12-05 截圖）
+    try {
+      await Promise.race([
+        document.fonts.load('24px "Yuji Syuku"', res.reply),
+        new Promise(r => setTimeout(r, 4000)),
+      ]);
+    } catch (e) {}
+    if (my !== gen) return;
     if (!res.limit) {
       history.push({ role: 'user', content: (res.payload && res.payload.text) || '（手寫字跡）' });
       history.push({ role: 'assistant', content: res.reply });
@@ -534,6 +543,8 @@
   }
 
   fit();
+  // 先暖一批常用字的毛筆字分段，第一次回覆就不用等太久
+  try { document.fonts.load('24px "Yuji Syuku"', '你的字跡今日運勢建議留意人會帶來意外啟發時之後如同一種性格生命探索與求知整體氣色充滿希望件應該把握事或許是間交流尋找新契機而避開則過於急躁行動穩紮打為上策幸物書中有所需智慧奇妙辰閃耀請專注內心聲音，。、！？'); } catch (e) {}
 
   if ('serviceWorker' in navigator) {
     addEventListener('load', () => navigator.serviceWorker.register('sw.js'));
