@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/lxgw-wenkai-tc-webfont/lxgwwenkaitc-regular.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@500;600&family=Yuji+Syuku&display=swap">
 <style>
 @font-face {
   font-family: "MasaFont";
@@ -82,8 +82,9 @@
 
   /* AI 回覆層 */
   .reply {
+    /* 回覆用毛筆字（Leo 2026-12-05）：英文仍走 Dancing Script，中文落到 Yuji Syuku 毛筆體 */
     position: absolute; inset: 0; padding: 12% 11%;
-    font-family: "Dancing Script", "LXGW WenKai TC", serif;
+    font-family: "Dancing Script", "Yuji Syuku", "LXGW WenKai TC", serif;
     font-size: clamp(18px, 4.4vw, 25px); line-height: 1.85; color: var(--reply-ink);
     letter-spacing: 1px; pointer-events: none; white-space: pre-wrap;
   }
@@ -238,13 +239,13 @@
       const my = gen;
       const list = strokes;                     // 只動這次寫的筆畫；翻頁後新寫的不受影響
       const t0 = performance.now();
-      const per = 80, dur = reducedMotion ? 500 : 950;
+      const per = 130, dur = reducedMotion ? 800 : 1900;   // 慢一點：每筆間隔 130ms、單筆 1.9 秒（Leo 2026-12-05）
       const total = (list.length - 1) * per + dur + 150;
       const tgt = target || { x: cv.clientWidth / 2, y: cv.clientHeight * 0.55 };
       const orig = list.map(s => s.pts.map(p => ({ x: p.x, y: p.y })));
       const glow = document.createElement('div');
       if (!reducedMotion) {
-        glow.style.cssText = `position:absolute;left:${tgt.x}px;top:${tgt.y}px;width:110px;height:110px;margin:-55px 0 0 -55px;border-radius:50%;pointer-events:none;background:radial-gradient(circle, rgba(255,206,120,.4), rgba(255,206,120,0) 65%);opacity:0;transform:scale(.6);transition:opacity 500ms var(--ease-out), transform 700ms var(--ease-out);`;
+        glow.style.cssText = `position:absolute;left:${tgt.x}px;top:${tgt.y}px;width:110px;height:110px;margin:-55px 0 0 -55px;border-radius:50%;pointer-events:none;background:radial-gradient(circle, rgba(255,206,120,.4), rgba(255,206,120,0) 65%);opacity:0;transform:scale(.6);transition:opacity 1100ms var(--ease-out), transform 1400ms var(--ease-out);`;
         page.appendChild(glow);
         requestAnimationFrame(() => { glow.style.opacity = '1'; glow.style.transform = 'scale(1)'; });
       }
@@ -254,9 +255,9 @@
         list.forEach((s, i) => {
           const p = Math.min(1, Math.max(0, (el - i * per) / dur));
           if (reducedMotion) { s.alpha = 1 - p; return; }
-          const pull = p * p * p;                 // 位移 ease-in：越靠近吸收點越快，像被吸進去
-          s.alpha = 1 - Math.pow(p, 1.6);         // 透明度晚一點才掉，看得見「流向」
-          s.width = 2.6 * (1 - 0.75 * p);         // 墨線越吸越細
+          const pull = Math.pow(p, 2.4) * 0.85;   // 位移更緩：先在原地慢慢滲進紙裡，後段才被收走，不收到正中心
+          s.alpha = Math.pow(1 - p, 1.15);        // 從一開始就慢慢變淡，像墨被紙吃進去
+          s.width = 2.6 * (1 - 0.6 * p) + 0.9 * Math.sin(Math.PI * Math.min(p * 1.6, 1)) * 0.6;   // 前段微微暈開、後段變細
           s.pts.forEach((pt, j) => {
             pt.x = orig[i][j].x + (tgt.x - orig[i][j].x) * pull;
             pt.y = orig[i][j].y + (tgt.y - orig[i][j].y) * pull;
